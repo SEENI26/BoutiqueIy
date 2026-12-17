@@ -10,14 +10,16 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 from jose import JWTError, jwt
-from .database import Base, engine, get_db
+import httpx
+from .database import Base, engine, get_db, DATABASE_URL
 from . import models, schemas
 
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title="Boutique Management API", version="1.0.0", description="Public catalogue, POS billing and inventory API")
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","), allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
-UPLOAD_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "uploads"))
+# Vercel's filesystem is read-only except /tmp; real image storage there is Vercel Blob.
+UPLOAD_DIR = "/tmp/uploads" if os.getenv("VERCEL") else os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "uploads"))
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 
@@ -71,6 +73,12 @@ async def upload_product_image(file: UploadFile = File(...), user=Depends(requir
     if extension not in {".jpg",".jpeg",".png",".webp",".gif"}:
         raise HTTPException(400, "Unsupported image format")
     filename=f"{secrets.token_hex(16)}{extension}"
+    blob_token=os.getenv("BLOB_READ_WRITE_TOKEN")
+    if blob_token:
+        response=httpx.put(f"https://blob.vercel-storage.com/products/{filename}", content=await file.read(), headers={"authorization": f"Bearer {blob_token}", "x-api-version": "7", "x-content-type": file.content_type}, timeout=30)
+        if response.status_code >= 400:
+            raise HTTPException(502, "Image upload to storage failed")
+        return {"url": response.json()["url"]}
     path=os.path.join(UPLOAD_DIR, filename)
     with open(path,"wb") as target:
         shutil.copyfileobj(file.file,target)
@@ -142,7 +150,7 @@ def update_settings(payload: dict, user=Depends(require_roles("OWNER","MANAGER")
     return {"shop_name":settings.shop_name,"address":settings.address or "","phone":settings.phone or "","email":settings.email or "","gstin":settings.gstin or "","state":settings.state,"invoice_prefix":settings.invoice_prefix,"invoice_footer":settings.invoice_footer or "","currency":settings.currency}
 
 def sqlite_database_path():
-    url=os.getenv("DATABASE_URL", "sqlite:///./boutique.db")
+    url=DATABASE_URL
     if not url.startswith("sqlite:///"):
         return None
     path=url[len("sqlite:///"):]
