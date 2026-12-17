@@ -4,3 +4,5 @@ dist/
 src/generated/
 uploads/*
 !uploads/.gitkeep
+.vercel
+.env*
