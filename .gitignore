@@ -9,3 +9,5 @@ dist/
 backend/uploads/*
 !backend/uploads/.gitkeep
 *.tsbuildinfo
+
+backups/

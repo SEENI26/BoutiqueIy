@@ -4,62 +4,79 @@ A starter application for a saree and women's clothing boutique. It contains a p
 
 ## Stack
 - Frontend: React 18 + TypeScript + Vite
-- Backend: FastAPI + SQLAlchemy
-- Database: SQLite for quick local evaluation; MySQL 8 supported through `DATABASE_URL`
+- Backend: Node.js + Express 5 + TypeScript
+- Database: PostgreSQL through Prisma (local Postgres.app, Supabase, Neon or any Postgres)
 
 ## Requirements
-- Python 3.11+
-- Node.js 20+
-- npm
+- Node.js 20+ and npm
+- PostgreSQL 14+ (on macOS, [Postgres.app](https://postgresapp.com) is the easiest)
 
 ## Run locally on macOS
 
-### 1. Start backend
+### Quick start
 
 ```bash
-cd backend
-cp .env.example .env
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-set -a; source .env; set +a
-uvicorn app.main:app --reload --port 8000
+createdb boutique_dev          # once
+./start-mac.sh                 # first run creates backend/.env; edit DATABASE_URL, then run again
 ```
 
-API docs: http://localhost:8000/docs
-
-### 2. Start frontend in another terminal
+### Or step by step
 
 ```bash
+# 1. API (http://localhost:8000/api/v1)
+cd backend
+cp .env.example .env           # set DATABASE_URL, SECRET_KEY, BOOTSTRAP_ADMIN_PASSWORD
+npm install
+npx prisma migrate deploy      # create the tables
+npm run dev
+
+# 2. React app (http://localhost:5173), in another terminal
 cd frontend
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173
+The first time the API starts on an empty database it creates the admin user from `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD`.
 
-### 3. Load sample products
+### Load sample products
 
-Click **Load demo data** on the dashboard, or run:
-
-```bash
-curl -X POST http://localhost:8000/api/v1/seed-demo
-```
-
+Click **Load demo data** on the dashboard, or call `POST /api/v1/seed-demo` as an owner or manager.
 The sample products are illustrative. Replace them with the boutique's real product, HSN and GST information.
 
-## MySQL configuration
+### Move data from the old Python/SQLite version
 
-Create a database and user in MySQL 8, then update `backend/.env`:
-
-```env
-DATABASE_URL=mysql+pymysql://boutique_user:YOUR_PASSWORD@127.0.0.1:3306/boutique_db
-SECRET_KEY=replace-with-a-long-random-secret
-SHOP_NAME=Your Boutique Name
-SHOP_STATE=Tamil Nadu
+```bash
+cd backend
+npx tsx scripts/import-sqlite.ts ../backups/boutique-sqlite-before-node.db            # into an empty database
+npx tsx scripts/import-sqlite.ts ../backups/boutique-sqlite-before-node.db --replace  # wipe the target first
 ```
 
-The SQLAlchemy models support SQLite and MySQL. For production, add Alembic migrations before changing the schema.
+Ids, users and passwords are kept, so existing logins keep working.
+
+## Backend commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the API with auto-reload |
+| `npm test` | Billing unit tests and API tests (uses the `boutique_test` database; set `TEST_DATABASE_URL` to change it) |
+| `npm run build` / `npm start` | Compile to `dist/` and run it |
+| `npx prisma migrate dev --name <change>` | Create a migration after editing `prisma/schema.prisma` |
+| `npx prisma migrate deploy` | Apply migrations to the database in `DATABASE_URL` |
+| `npx prisma studio` | Browse the data in a web UI |
+
+## Configuration (`backend/.env`)
+
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | Postgres connection string |
+| `DB_SCHEMA` | Optional: keep the tables in their own schema inside a shared database |
+| `SECRET_KEY` | Long random string that signs login tokens |
+| `ACCESS_TOKEN_MINUTES` | How long a login lasts (default 60) |
+| `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD` | Admin created on first start |
+| `SHOP_NAME`, `SHOP_GSTIN`, `SHOP_STATE` | Shop defaults; `SHOP_STATE` decides CGST+SGST vs IGST |
+| `CORS_ORIGINS` | Comma-separated frontend URLs allowed to call the API |
+| `PUBLIC_API_BASE` | Base URL for links to locally stored product images |
+| `BLOB_READ_WRITE_TOKEN` | Optional: store product images in Vercel Blob instead of `backend/uploads/` |
 
 ## Current MVP functionality
 - Dashboard summary and recent sale data
@@ -77,13 +94,13 @@ The SQLAlchemy models support SQLite and MySQL. For production, add Alembic migr
 
 ## Important implementation gaps before production
 This is a functional MVP foundation, not a certified production billing system. Before using it for live GST invoicing:
-1. Implement authentication, refresh-token rotation, role-based permissions and audit logs. The current admin interface is a development UI and API write routes are not yet protected.
+1. Add refresh-token rotation and finer permissions. Write routes require a login with the right role, but several read routes (products, sales, customers, reports) are still open without login.
 2. Implement a proper invoice PDF/print template and test the exact 58mm/80mm printer model. Current print action uses the browser print dialog; direct ESC/POS printing requires a supported local bridge.
 3. Implement invoice sequence locking, idempotency keys, payment ledger, partial payments, refunds, credit/debit notes and return workflows.
 4. Implement full stock movement ledger and purchase receiving; current MVP deducts stock on sale but does not yet provide full purchase/adjustment workflows.
 5. Add image upload/storage, multiple product images and variant-level stock. Current initial product model has one product record with colour/size fields; the full variant model remains a next phase.
 6. Implement WhatsApp Business Platform only if automatic outbound messaging is needed. Current sharing opens a user-initiated WhatsApp message.
-7. Add automated tests, database migrations, backup/restore drills, monitoring, rate limiting and deployment hardening.
+7. Extend the automated tests, set up database backups and restore drills, monitoring, rate limiting and deployment hardening. The in-app SQLite backup/restore buttons do not apply to Postgres; use the database provider's backups.
 8. Validate HSN classifications and applicable GST rates with the boutique's tax professional. Do not assume all apparel has one GST rate.
 
 ## API endpoints implemented

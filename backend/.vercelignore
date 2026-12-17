@@ -1,6 +1,0 @@
-.venv
-.env
-*.db
-uploads
-tests
-__pycache__

@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
+# Start the Boutique API (Node.js) and the React frontend for local development.
+# Needs Node.js 20+ and a running Postgres (e.g. Postgres.app).
 set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-echo "Open two Terminal tabs and run the commands below:"
-echo "Backend: cd '$ROOT/backend' && cp -n .env.example .env && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && set -a && source .env && set +a && uvicorn app.main:app --reload --port 8000"
-echo "Frontend: cd '$ROOT/frontend' && npm install && npm run dev"
+
+cd "$ROOT/backend"
+[ -f .env ] || { cp .env.example .env; echo "Created backend/.env - edit DATABASE_URL, then re-run."; exit 1; }
+npm install
+npx prisma migrate deploy
+
+cd "$ROOT/frontend"
+npm install
+
+cd "$ROOT"
+echo "API: http://localhost:8000/api/v1   App: http://localhost:5173   (Ctrl+C stops both)"
+trap 'kill 0' EXIT
+(cd backend && npm run dev) &
+(cd frontend && npm run dev) &
+wait
